@@ -1,0 +1,12 @@
+{
+  "label": "quant-bug-05",
+  "port": 8825,
+  "login_url": "http://127.0.0.1:8825/login",
+  "http_status": 200,
+  "checks": [
+    "含登录相关文案",
+    "含密码表单线索"
+  ],
+  "passed": true,
+  "checked_at": "2026-11-28T22:44:13+08:00"
+}
