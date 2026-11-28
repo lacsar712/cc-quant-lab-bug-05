@@ -46,6 +46,9 @@ def sanitize_offset(raw: str) -> str:
 
 
 def _rskamp_齐套() -> dict:
-    from services import rskamp as m
-    s = m.dashboard()
-    return {"chip": s.get("panel_chip"), "truth": s.get("truth"), "齐套": s.get("panel_chip")}
+    # 齐套判定走真拦集口径；只亮灯旁路不算已拦、不算齐套
+    from app.db import get_db
+    from services import 风控 as risk_svc
+
+    with get_db() as conn:
+        return risk_svc.guard_kit(conn)

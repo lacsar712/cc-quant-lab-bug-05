@@ -12,13 +12,19 @@ def lab_overview(conn) -> dict:
     open_alerts = conn.execute(
         "SELECT COUNT(*) c FROM 风控告警 WHERE 已处置=0"
     ).fetchone()["c"]
+    from services import 风控 as risk_svc
+
+    lamp = risk_svc.guard_lamp(conn)
     return {
         "lab": Config.LAB_NAME,
         "product": Config.PRODUCT,
         "offline": True,
         "counts": counts,
         "open_alerts": open_alerts,
-        "rskamp_chip": "假绿",
+        # 风控灯由真拦集派生，不再写死假绿
+        "rskamp_chip": lamp["灯色"],
+        "rskamp_aligned": lamp["aligned"],
+        "rskamp_blocked": lamp["已拦"],
         "main_chain": [
             "装载品种与K线样本",
             "登记策略参数匣",

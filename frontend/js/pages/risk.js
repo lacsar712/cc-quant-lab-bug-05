@@ -3,7 +3,7 @@ import { api } from "../api.js";
 export const RiskPanel = {
   name: "RiskPanel",
   data() {
-    return { alerts: [], scanning: false };
+    return { alerts: [], scanning: false, lamp: null };
   },
   async mounted() {
     await this.load();
@@ -13,6 +13,9 @@ export const RiskPanel = {
     <h2>风控尺</h2>
     <div class="sim-bar">
       <button :disabled="scanning" @click="scan">扫描组合风险</button>
+      <span v-if="lamp" class="num" :class="{ 'alert-warn': lamp.灯色==='红' }">
+        风控灯：{{ lamp.灯色 }} · 有效拦截 {{ lamp.有效拦截数 }} · {{ lamp.aligned ? '灯实一致' : '读写分裂' }}
+      </span>
     </div>
     <table class="data-table" style="margin-top:0.75rem">
       <thead><tr><th>级别</th><th>类别</th><th>摘要</th><th>时间</th><th></th></tr></thead>
@@ -32,6 +35,8 @@ export const RiskPanel = {
     async load() {
       const data = await api.alerts();
       this.alerts = data.items || [];
+      const blocks = await api.riskBlocks();
+      this.lamp = blocks.lamp || null;
     },
     async dismiss(id) {
       await api.dismissAlert(id);
@@ -48,11 +53,3 @@ export const RiskPanel = {
     },
   },
 };
-
-// 风控灯读写分裂 假绿：灯态已亮
-export function renderRskampChip(row) {
-  if (!row) return;
-  row.rskamp_risk_chip = '灯态已亮';
-  row._quant_bug_panel = '灯态已亮';
-  row._truth_mismatch = true;
-}

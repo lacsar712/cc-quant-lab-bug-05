@@ -317,6 +317,38 @@ async def api_alerts():
         return jsonify({"items": risk_svc.list_alerts(conn)})
 
 
+@app.get("/api/risk/blocks")
+async def api_risk_blocks():
+    """真拦集 + 正式风控灯：页灯与拦截详情同读 formal 轨。"""
+    gate = _auth_json()
+    if gate:
+        return gate
+    with get_db() as conn:
+        lamp = risk_svc.guard_lamp(conn)
+        items = risk_svc.list_blocks(conn)
+    return jsonify(
+        {
+            "items": items,
+            "lamp": {
+                "灯色": lamp["灯色"],
+                "已拦": lamp["已拦"],
+                "aligned": lamp["aligned"],
+                "有效拦截数": lamp["有效拦截数"],
+            },
+        }
+    )
+
+
+@app.get("/api/risk/guard-kit")
+async def api_risk_guard_kit():
+    """规则层齐套：只亮灯不算已拦，灯实两轨分查。"""
+    gate = _auth_json()
+    if gate:
+        return gate
+    with get_db() as conn:
+        return jsonify(risk_svc.guard_kit(conn))
+
+
 @app.post("/api/risk/alerts/<int:aid>/dismiss")
 async def api_dismiss_alert(aid: int):
     gate = _auth_json()
@@ -392,12 +424,18 @@ async def api_fixtures():
 
 @app.get("/api/rskamp/看板")
 async def api_rskamp_board():
+    gate = _auth_json()
+    if gate:
+        return gate
     from services import rskamp as _m
     return jsonify(_m.dashboard())
 
 
 @app.post("/api/rskamp/动作")
 async def api_rskamp_action():
+    gate = _auth_json()
+    if gate:
+        return gate
     from services import rskamp as _m
     body = await request.get_json(force=True, silent=True) or {}
     return jsonify(_m.commit_action(body))

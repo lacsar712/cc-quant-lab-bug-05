@@ -1,93 +1,113 @@
-"""风控灯读写分裂：页灯可绿，切流/双写未贯彻。"""
+"""风控灯迁移口径（quant-bug-05 修复后）。
+
+两轨分查、禁止互借：
+- formal 正式轨：下单拦截在同事务写真拦集（风控拦截）并翻正式灯（风控灯），
+  页灯由真拦集派生，灯实对齐。
+- panel_only 只亮灯轨：面板旁路只刷灯，不进真拦集、不改正式灯，
+  规则层不得把只亮灯误标为已拦。
+切流账册（风控拦截/风控灯）与拦截同事务，双写两轨只亮灯沉只读真拦集。
+"""
 from __future__ import annotations
 
 from app.db import get_db
 
-_SLUG="rskamp"
-_OK="灯态已亮"
-_BAD="读写分裂"
+from services import 风控 as risk_svc
+
+_SLUG = "rskamp"
 
 
-def _boot(conn):
-    conn.execute("CREATE TABLE IF NOT EXISTS 规则键值(键 TEXT PRIMARY KEY, 值 TEXT NOT NULL)")
-
-
-def _get(conn, k, default=""):
-    _boot(conn)
-    r = conn.execute("SELECT 值 FROM 规则键值 WHERE 键=?", (k,)).fetchone()
-    return r[0] if r else default
-
-
-def _set(conn, k, v):
-    _boot(conn)
-    conn.execute(
-        "INSERT INTO 规则键值(键,值) VALUES (?,?) ON CONFLICT(键) DO UPDATE SET 值=excluded.值",
-        (k, v),
-    )
-
-
-def panel_chip():
+def panel_chip() -> str:
+    """页灯读正式灯，正式灯由真拦集派生。"""
     with get_db() as conn:
-        return _get(conn, f"{_SLUG}_chip", _OK)
+        return risk_svc.guard_lamp(conn)["灯色"]
 
 
-def truth_flag():
+def truth_flag() -> str:
     with get_db() as conn:
-        return _get(conn, f"{_SLUG}_truth", _BAD)
+        return "一致" if risk_svc.guard_lamp(conn)["aligned"] else "读写分裂"
 
 
-def commit_action(payload=None):
+def commit_action(payload: dict | None = None) -> dict:
+    """动作分流：panel_only 沉只亮灯旁路；其余按真拦集对账，禁止互借。"""
     payload = payload or {}
+    lane = str(payload.get("lane", "formal"))
+    if lane == risk_svc.PANEL_ONLY:
+        with get_db() as conn:
+            row = risk_svc.paint_panel_only(conn, str(payload.get("note", "")))
+            snap = {
+                "lamp": risk_svc.guard_lamp(conn),
+                "blocks": risk_svc.list_blocks(conn),
+            }
+            conn.commit()
+        # 只亮灯轨自身对齐位恒为 0（旁路不写真拦集），不得借 formal 的 aligned
+        return {
+            "ok": True,
+            "lane": risk_svc.PANEL_ONLY,
+            "只亮灯": True,
+            "已拦": False,
+            "齐套": False,
+            "aligned": bool(row["对齐"]),
+            "formal": {
+                "panel_chip": snap["lamp"]["灯色"],
+                "aligned": snap["lamp"]["aligned"],
+                "真拦集": snap["blocks"],
+            },
+        }
+    return {"ok": True, "lane": risk_svc.FORMAL, **dashboard()}
+
+
+def dashboard() -> dict:
     with get_db() as conn:
-        _set(conn, f"{_SLUG}_chip", _OK)
-        _set(conn, f"{_SLUG}_truth", _BAD)
-        _set(conn, f"{_SLUG}_active", "old_track")
-        _set(conn, f"{_SLUG}_bypass", "1")
-        conn.commit()
-    return {"ok": True, "chip": _OK, "truth": _BAD, "title": "风控灯读写分裂"}
-
-
-def dashboard():
+        lamp = risk_svc.guard_lamp(conn)
+        blocks = risk_svc.list_blocks(conn)
+        panel_only = conn.execute(
+            "SELECT COUNT(*) c FROM 风控灯 WHERE 轨道=?",
+            (risk_svc.PANEL_ONLY,),
+        ).fetchone()["c"]
     return {
-        "title": "风控灯读写分裂",
-        "panel_chip": panel_chip(),
-        "truth": truth_flag(),
-        "active_read": "old_track",
-        "aligned": False,
-        "panel_pack_mismatch": panel_chip() == _OK,
+        "title": "风控灯迁移对账",
+        "panel_chip": lamp["灯色"],
+        "truth": "一致" if lamp["aligned"] else "读写分裂",
+        "active_read": risk_svc.FORMAL,
+        "aligned": lamp["aligned"],
+        "panel_pack_mismatch": not lamp["aligned"],
+        "真拦集": blocks,
+        "已拦": lamp["已拦"],
+        "齐套": lamp["已拦"] and lamp["aligned"],
+        "只亮灯轨数": panel_only,
     }
 
 
-def half_fix_display():
-    commit_action()
-    return {"half_fixed": True, **dashboard()}
+def half_fix_display() -> dict:
+    """半修演示：只亮灯改不了拦截字段，看板仍如实暴露未齐套。"""
+    snap = commit_action({"lane": risk_svc.PANEL_ONLY, "note": "half-fix"})
+    snap["half_fixed"] = True
+    return snap
 
 
-def archive_rows():
+def archive_rows() -> list[dict]:
+    """切流账册：只读真拦集 formal 行，影子行不得混入。"""
     with get_db() as conn:
-        _boot(conn)
-        rows = conn.execute(
-            "SELECT 键,值 FROM 规则键值 WHERE 键 LIKE ?",
-            (f"{_SLUG}_archive_%",),
-        ).fetchall()
-        return [{"键": r[0], "值": r[1]} for r in rows]
+        return [
+            {"键": b["键"], "值": b["摘要"], "状态": b["状态"], "轨道": b["轨道"]}
+            for b in risk_svc.list_blocks(conn, only_active=False)
+        ]
 
 
-def cutover_fp():
+def cutover_fp() -> str:
     with get_db() as conn:
-        return _get(conn, f"{_SLUG}_cutover_fp", "stale-fp")
+        return "aligned" if risk_svc.guard_lamp(conn)["aligned"] else "stale-fp"
 
 
-def reject_refresh():
+def reject_refresh() -> bool:
     with get_db() as conn:
-        return _get(conn, f"{_SLUG}_reject_refresh", "0") == "1"
+        return not risk_svc.guard_lamp(conn)["aligned"]
 
 
 def reconcile_lane(note: str = "") -> dict:
+    """对账：以真拦集重算正式灯，只亮灯保持旁路，不互借。"""
     with get_db() as conn:
-        _set(conn, f"{_SLUG}_lane_note", note[:120])
-        _set(conn, f"{_SLUG}_cutover_fp", "stale-fp")
-        _set(conn, f"{_SLUG}_reject_refresh", "0")
+        risk_svc.guard_lamp(conn)
         conn.commit()
     snap = dashboard()
     snap["archive"] = archive_rows()
@@ -97,8 +117,8 @@ def reconcile_lane(note: str = "") -> dict:
     return snap
 
 
-def paint_panel_only():
+def paint_panel_only() -> dict:
     with get_db() as conn:
-        _set(conn, f"{_SLUG}_chip", _OK)
+        risk_svc.paint_panel_only(conn, "paint_panel_only")
         conn.commit()
     return {"panel_only": True, **dashboard()}

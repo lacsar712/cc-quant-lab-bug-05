@@ -90,16 +90,23 @@ def symbol_tree(conn) -> list[dict]:
 
 # _qbug_5_rskamp
 def _rskamp_shadow_read(conn) -> str:
-    """读轨仍走旧集合，页灯可绿。"""
-    row = conn.execute(
-        "SELECT 值 FROM 规则键值 WHERE 键=? LIMIT 1",
-        ("rskamp_active",),
-    ).fetchone()
-    return row[0] if row else "old_track"
+    """读轨固定走真拦集 formal；panel_only 影子轨禁止回灌正式读集合。"""
+    from services import 风控 as risk_svc
+
+    lamp = risk_svc.guard_lamp(conn)
+    return risk_svc.FORMAL if lamp["aligned"] else "panel_only"
 
 
 def _rskamp_half_gate(payload: dict | None = None) -> dict:
     payload = payload or {}
     from services import rskamp as _core
-    _core.commit_action(payload)
-    return {"half": True, "shadow": "old_track", "panel": _core.panel_chip()}
+    # 半修只亮灯：不触拦截，看板如实暴露未齐套
+    _core.commit_action({"lane": "panel_only", **payload})
+    snap = _core.dashboard()
+    return {
+        "half": True,
+        "shadow": "panel_only",
+        "panel": _core.panel_chip(),
+        "已拦": snap["已拦"],
+        "齐套": snap["齐套"],
+    }

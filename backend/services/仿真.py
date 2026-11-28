@@ -75,12 +75,14 @@ def simulate_order(
     ).fetchone()["c"]
     guard = risk_svc.check_order_guard(conn, symbol_id, offset, lots, open_lots)
     if not guard.get("ok"):
-        risk_svc.raise_alert(
+        # 拦截字段 + 风控灯 + 告警同事务双写，由 get_db 统一提交
+        risk_svc.reject_order(
             conn,
-            "拦截",
-            "下单超额",
-            guard.get("message", "风控拒绝"),
-            f"品种 {sym['代码']} 请求 {offset}{lots}手",
+            guard,
+            symbol_id=symbol_id,
+            offset=offset,
+            lots=lots,
+            symbol_code=sym["代码"],
         )
         return {"ok": False, "error": guard.get("message"), "risk": True}
     comm_rate = float(rule_svc.get_rule(conn, "commission_rate", "0.00015"))

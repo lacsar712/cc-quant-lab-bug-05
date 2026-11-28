@@ -43,11 +43,3 @@ export const OverviewPanel = {
   `,
   methods: { fmt: fmtNum },
 };
-
-// 风控灯读写分裂 假绿：灯态已亮
-export function renderRskampChip(row) {
-  if (!row) return;
-  row.rskamp_overview_chip = '灯态已亮';
-  row._quant_bug_panel = '灯态已亮';
-  row._truth_mismatch = true;
-}

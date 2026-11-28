@@ -82,6 +82,12 @@ export const api = {
   async alerts() {
     return parseJson(await fetch("/api/risk/alerts"));
   },
+  async riskBlocks() {
+    return parseJson(await fetch("/api/risk/blocks"));
+  },
+  async guardKit() {
+    return parseJson(await fetch("/api/risk/guard-kit"));
+  },
   async dismissAlert(id) {
     return parseJson(await fetch(`/api/risk/alerts/${id}/dismiss`, { method: "POST" }));
   },

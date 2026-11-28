@@ -130,15 +130,47 @@ CREATE TABLE IF NOT EXISTS 规则键值 (
     说明 TEXT,
     更新时间 TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE TABLE IF NOT EXISTS 风控拦截 (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    轨道 TEXT NOT NULL DEFAULT 'formal',
+    来源 TEXT NOT NULL,
+    键 TEXT NOT NULL,
+    品种_id INTEGER,
+    开平 TEXT,
+    手数 INTEGER,
+    阈值 TEXT,
+    口径 TEXT,
+    摘要 TEXT NOT NULL,
+    告警_id INTEGER,
+    状态 TEXT NOT NULL DEFAULT '有效',
+    产生时间 TEXT NOT NULL DEFAULT (datetime('now')),
+    处置时间 TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_block_state ON 风控拦截(轨道, 状态, 产生时间);
+
+CREATE TABLE IF NOT EXISTS 风控灯 (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    轨道 TEXT NOT NULL UNIQUE,
+    灯色 TEXT NOT NULL,
+    已拦 INTEGER NOT NULL DEFAULT 0,
+    对齐 INTEGER NOT NULL DEFAULT 1,
+    备注 TEXT,
+    更新时间 TEXT NOT NULL DEFAULT (datetime('now'))
+);
 """
 
 
 def connect(db_path: str | None = None) -> sqlite3.Connection:
     path = db_path or Config.database()
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path, check_same_thread=False)
+    conn = sqlite3.connect(path, check_same_thread=False, timeout=30.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    # 并发改灯/下单：WAL + 忙等，避免写互盖与 database is locked
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA busy_timeout = 30000")
     return conn
 
 
